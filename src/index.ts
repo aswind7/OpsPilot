@@ -10,7 +10,7 @@ if (!question) {
 } else {
   const controller = new AbortController();
   process.once("SIGINT", () => controller.abort());
-  console.log(demo ? "[OFFLINE DEMO] scripted model + real Pi loop + MOCK K8s" : "[LIVE LLM] OpenAI + real Pi loop + MOCK K8s");
+  console.log(demo ? "[OFFLINE DEMO] scripted model + real Pi loop + MOCK K8s" : "[LIVE LLM] DeepSeek + real Pi loop + MOCK K8s");
   try {
     const result = await diagnose(question, {
       demo, signal: controller.signal,

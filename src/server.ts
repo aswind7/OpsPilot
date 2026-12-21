@@ -24,11 +24,11 @@ async function readQuestion(req: IncomingMessage) {
   if (typeof body.question !== "string" || !body.question.trim() || body.question.length > 2000) throw new Error("请输入 1–2000 字的问题");
   return body.question.trim();
 }
-export async function runMockDiagnosis(question: string, emit: (event: WebEvent) => void, signal: AbortSignal) {
+export async function runMockDiagnosis(question: string, emit: (event: WebEvent) => void, signal: AbortSignal, demo = true) {
   const start = Date.now();
   let turn = 0;
   try {
-    const result = await diagnose(question, { demo: true, signal, onEvent: event => {
+    const result = await diagnose(question, { demo, signal, onEvent: event => {
       if (event.type === "turn_start") turn++;
       const mapped = mapAgentEvent(event, turn);
       if (mapped && !signal.aborted) emit(mapped);
@@ -57,7 +57,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse) {
     res.on("close", () => controller.abort());
     res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no", "Connection": "keep-alive" });
     res.flushHeaders();
-    await runMockDiagnosis(question, event => { if (!controller.signal.aborted) res.write(encodeSSE(event)); }, controller.signal);
+    await runMockDiagnosis(question, event => { if (!controller.signal.aborted) res.write(encodeSSE(event)); }, controller.signal, false);
     if (!res.destroyed) res.end();
     return;
   }
@@ -66,6 +66,6 @@ export async function handler(req: IncomingMessage, res: ServerResponse) {
 export function startServer(port = Number(process.env.PORT ?? 4173)) {
   const server = createServer((req, res) => void handler(req, res).catch(() => { if (!res.headersSent) res.writeHead(500); res.end(); }));
   server.on("error", error => { console.error("Web server failed:", error.message); process.exitCode = 1; });
-  server.listen(port, "127.0.0.1", () => console.log(`OpsPilot V2 (MOCK): http://127.0.0.1:${port}`));
+  server.listen(port, "127.0.0.1", () => console.log(`OpsPilot (DeepSeek): http://127.0.0.1:${port}`));
   return server;
 }

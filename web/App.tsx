@@ -53,7 +53,7 @@ function App() {
      <div className="side-footer"><span className="dot healthy"/> Pi Agent Core <span>v0.73.1</span><div>只读 · 本地模拟 · 无 API Key</div></div>
    </aside>
    <main className="main">
-     <header className="topbar"><div><b>诊断助手</b><span> / Backstage</span></div><span className="mode"><span className="dot healthy"/> MOCK 模式</span></header>
+     <header className="topbar"><div><b>诊断助手</b><span> / Backstage</span></div><span className="mode"><span className="dot healthy"/> DeepSeek · 实际调用</span></header>
      <div className="conversation">
        {!runs.length?<div className="welcome">
          <div className="hero-mark"><Icon name="logo" size={34}/></div>
@@ -63,11 +63,11 @@ function App() {
          <div className="flow-preview"><span>输入问题</span><i>→</i><span>模型决策</span><i>→</i><span>工具调用</span><i>↻</i><span>证据与结论</span></div>
        </div>:runs.map(r=><section className="run" key={r.id} onClick={()=>setSelected(r.id)}>
          <div className="user-message"><span>{r.question}</span><div className="user-avatar">你</div></div>
-         <div className="agent-message"><span className="agent-avatar"><Icon name="logo" size={19}/></span><div className="answer"><div className="answer-title">OpsPilot <span className="subtle">· Mock</span></div>{r.status==="running"&&!r.text?<div className="working"><span className="spinner"/> 第 {r.turns||1} 轮 · 正在诊断</div>:<div className={"answer-body "+r.status}>{r.text.split("\n").map((line,i)=><p key={i}>{line}</p>)}</div>}{r.status==="done"&&<div className="run-summary"><Icon name="check" size={15}/> {r.turns} 轮 Agent Loop · {r.tools.length} 次工具调用 · {((r.duration??0)/1000).toFixed(1)}s</div>}</div></div>
+         <div className="agent-message"><span className="agent-avatar"><Icon name="logo" size={19}/></span><div className="answer"><div className="answer-title">OpsPilot <span className="subtle">· DeepSeek</span></div>{r.status==="running"&&!r.text?<div className="working"><span className="spinner"/> 第 {r.turns||1} 轮 · 正在诊断</div>:<div className={"answer-body "+r.status}>{r.text.split("\n").map((line,i)=><p key={i}>{line}</p>)}</div>}{r.status==="done"&&<div className="run-summary"><Icon name="check" size={15}/> {r.turns} 轮 Agent Loop · {r.tools.length} 次工具调用 · {((r.duration??0)/1000).toFixed(1)}s</div>}</div></div>
        </section>)}
        <div ref={bottom}/>
      </div>
-     <div className="composer-wrap"><form className="composer" onSubmit={e=>{e.preventDefault();void submit(input);}}><textarea aria-label="诊断问题" placeholder="例如：排查 prod 环境 Backstage 启动失败…" value={input} maxLength={2000} onChange={e=>setInput(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void submit(input);}}}/><div className="compose-bottom"><span><Icon name="terminal" size={15}/> Pi Agent · 只读工具</span>{running?<button type="button" className="send" aria-label="停止诊断" onClick={()=>controller.current?.abort()}><Icon name="stop"/></button>:<button className="send" disabled={!input.trim()} aria-label="发送问题"><Icon name="arrow" size={21}/></button>}</div></form><p className="disclaimer">模拟模型和 Kubernetes 数据，仅用于学习演示，不连接真实集群。</p></div>
+     <div className="composer-wrap"><form className="composer" onSubmit={e=>{e.preventDefault();void submit(input);}}><textarea aria-label="诊断问题" placeholder="例如：排查 prod 环境 Backstage 启动失败…" value={input} maxLength={2000} onChange={e=>setInput(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void submit(input);}}}/><div className="compose-bottom"><span><Icon name="terminal" size={15}/> Pi Agent · 只读工具</span>{running?<button type="button" className="send" aria-label="停止诊断" onClick={()=>controller.current?.abort()}><Icon name="stop"/></button>:<button className="send" disabled={!input.trim()} aria-label="发送问题"><Icon name="arrow" size={21}/></button>}</div></form><p className="disclaimer">使用 DeepSeek 模型，问题与模拟工具数据会发送至 DeepSeek；Kubernetes 数据为模拟。</p></div>
    </main>
    <aside className="trace"><div className="trace-header"><div><h2>Agent 执行轨迹</h2><p>实时观察 Pi Agent Loop</p></div><Icon name="terminal" size={22}/></div>
      <div className="metrics"><div><span>轮次</span><b>{active?.turns??0}</b></div><div><span>工具调用</span><b>{active?.tools.length??0}</b></div><div><span>状态</span><b className="metric-state">{active?.status==="running"?"执行中":active?.status==="done"?"完成":active?.status==="error"?"失败":active?.status==="cancelled"?"取消":"就绪"}</b></div></div>

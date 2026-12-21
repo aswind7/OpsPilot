@@ -1,10 +1,12 @@
+> **当前网页使用 DeepSeek 实际模型**：复制 `.env.example` 为 `.env`，填写 `DEEPSEEK_API_KEY` 后运行 `npm run web`。模型会收到你的问题和模拟工具数据，API 调用可能产生费用；Kubernetes 数据仍为 Mock，不连接真实集群。离线演示仍可使用 `npm run demo`。
+
 # OpsPilot
 
 **用 Node.js + TypeScript + Pi Agent Core 构建的 Kubernetes 智能运维诊断助手。**
 
-V2 增加 React 网页、SSE 实时工具轨迹、动态 Mock 模型。通过 Backstage 在 OCI OKE（Kubernetes）中的启动异常场景，学习 Agent 如何根据工具结果进行多轮调用，并给出有证据的诊断建议。
+V2 增加 React 网页、SSE 实时工具轨迹和 DeepSeek 模型。通过 Backstage 在 OCI OKE（Kubernetes）中的启动异常场景，学习 Agent 如何根据工具结果进行多轮调用，并给出有证据的诊断建议。
 
-> 学习原型：网页默认使用 **Mock 模型 + Mock Kubernetes 数据**，无需 API Key，不连接外部模型或真实集群。模型决策为确定性程序；执行 Agent Loop、工具、上下文及 SSE 事件链路是真实的。不执行任何集群写操作。
+> 学习原型：网页使用 **DeepSeek 模型 + Mock Kubernetes 数据**，需要 API Key，会连接 DeepSeek；执行 Agent Loop、工具、上下文及 SSE 事件链路是真实的。不执行任何集群写操作。
 
 ## 1. 快速开始
 
@@ -42,6 +44,8 @@ flowchart LR
 
 ### 三个可直接试用的场景
 
+下表的工具调用仅为示意，实际模型可能选择其他工具或顺序。
+
 | 环境 | 示例问题 | 预期工具调用 | 结果 |
 | --- | --- | --- | --- |
 | PROD | 排查 prod 环境 Backstage 启动失败的原因 | 状态、日志、事件、发布记录 | CrashLoopBackOff，数据库连接失败线索 |
@@ -49,7 +53,7 @@ flowchart LR
 | DEV | 查询 dev 环境 Backstage 发布记录 | 状态、部署记录 | Healthy，revision 41 |
 | 未指定 | 检查 Backstage | 无 | 要求指定一个环境 |
 
-Mock 模型只支持上述三套环境及 Backstage 场景，不是通用自然语言理解模型。
+工具只支持上述三套环境及 Backstage 场景；实际工具调用步骤由模型决定。
 
 ### 保留 V1 命令行
 
@@ -73,7 +77,7 @@ flowchart TB
         SSE["SSE 事件编码"]
         A["diagnose() / src/agent.ts"]
         P["Pi Agent Core · agentLoop"]
-        MODEL["Mock LLM / demo-model.ts"]
+        MODEL["DeepSeek LLM API"]
         TOOLS["AgentTool + TypeBox 参数 Schema"]
         DB["MOCK K8s / Argo CD 数据"]
         Q --> API --> A --> P
@@ -94,7 +98,7 @@ flowchart TB
 ```mermaid
 flowchart TD
     S["用户输入问题"] --> M["构造 System Prompt + 用户消息 + Tools"]
-    M --> L["调用 LLM（当前使用 Mock）"]
+    M --> L["调用 DeepSeek LLM"]
     L --> D{"模型请求调用工具？"}
     D -- 是 --> V["Pi 校验工具名、参数与预算"]
     V --> T["执行只读 AgentTool"]
@@ -131,7 +135,7 @@ sequenceDiagram
     participant Web as React
     participant Server as Node.js / SSE
     participant Pi as Pi Agent Core
-    participant LLM as Mock LLM
+    participant LLM as DeepSeek LLM
     participant K8s as MOCK Tools
     User->>Web: 排查 prod 启动失败
     Web->>Server: POST /api/diagnose
@@ -156,20 +160,20 @@ sequenceDiagram
     Web-->>User: 证据、原因假设、建议
 ```
 
-典型 PROD 故障：5 轮模型响应 / 4 次工具执行。健康 QA：2 轮 / 1 次工具执行。模型先看 Pod 状态，再根据异常或用户意图选择其他工具。
+模型根据工具结果选择下一步；实际轮次与工具调用数量可能不同。
 
 ### Mock 与真实模型的差别
 
 ```mermaid
 flowchart LR
     P["Pi Agent Loop"] <--> C{"模型适配"}
-    C --> M["V2 网页：确定性 Mock<br/>基于问题和工具结果选择下一步"]
-    C --> R["CLI 可选：真实 LLM API<br/>模型自主生成 Tool Call"]
+    C --> M["CLI 离线演示：确定性 Mock<br/>基于问题和工具结果选择下一步"]
+    C --> R["网页及 CLI：DeepSeek API<br/>模型自主生成 Tool Call"]
     P <--> T["相同的 AgentTool / Tool Result"]
     T --> D["相同 MOCK 数据"]
 ```
 
-Mock 不直接读取 Kubernetes fixture，而是读取 Pi 返回的工具消息，模拟模型的下一步选择。Mock 模型增加了少量延时，方便在页面观察 SSE 事件，不代表模型实际推理延迟。
+离线 CLI 的 Mock 不直接读取 Kubernetes fixture，而是读取 Pi 返回的工具消息，模拟模型的下一步选择。Mock 模型增加了少量延时，方便观察事件，不代表模型实际推理延迟。
 
 ## 5. Function Calling：工具定义和执行
 
@@ -245,7 +249,7 @@ OpsPilot/
 
 ## 8. 可选：真实 LLM（仅 CLI）
 
-V2 网页固定为 Mock 模式，不会使用 API Key。V1 CLI 仍保留真实模型接入：
+网页和 CLI 都使用 DeepSeek；CLI 运行方式：
 
 ```bash
 cp .env.example .env
@@ -253,7 +257,7 @@ cp .env.example .env
 npm start -- "排查 prod 环境 Backstage 启动失败问题"
 ```
 
-默认 `gpt-4o-mini`。API Key 需自己提供，ChatGPT 订阅不自动包含 API 额度。模型服务会接收问题和模拟工具结果，可能产生费用。不要输入真实公司数据或密钥。该模式未做真实 API 联调验证。
+默认 `deepseek-flash`。API Key 需自己提供，ChatGPT 订阅不自动包含 API 额度。模型服务会接收问题和模拟工具结果，可能产生费用。不要输入真实公司数据或密钥。已完成真实 API 工具调用验证。
 
 ## 9. 测试与版本边界
 
