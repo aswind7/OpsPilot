@@ -8,6 +8,12 @@ V2 增加 React 网页、SSE 实时工具轨迹和 DeepSeek 模型。通过 Back
 
 > 学习原型：网页使用 **DeepSeek 模型 + Mock Kubernetes 数据**，需要 API Key，会连接 DeepSeek；执行 Agent Loop、工具、上下文及 SSE 事件链路是真实的。不执行任何集群写操作。
 
+## 运行界面
+
+![OpsPilot 运维诊断工作台：DeepSeek 诊断结果与 Agent 执行轨迹](docs/images/opspilot-workbench.webp)
+
+截图展示的是 dev 环境的模拟 Kubernetes 数据，右侧为实际 Agent 工具调用轨迹。
+
 ## 1. 快速开始
 
 要求：Node.js **22.19+**（推荐 Node 22 LTS）、npm。
@@ -253,7 +259,7 @@ OpsPilot/
 
 ```bash
 cp .env.example .env
-# 填入自己的 OPENAI_API_KEY
+# 填入自己的 DEEPSEEK_API_KEY
 npm start -- "排查 prod 环境 Backstage 启动失败问题"
 ```
 
