@@ -1,171 +1,287 @@
-# OpsPilot · AI 运维诊断助手 v0.1
+# OpsPilot
 
-基于 **Node.js + TypeScript + Pi Agent Core** 的最小可运行 Agent。模拟一个 Backstage 开发者平台部署在 OCI OKE（Kubernetes）中的故障排查过程。
+**用 Node.js + TypeScript + Pi Agent Core 构建的 Kubernetes 智能运维诊断助手。**
 
-这是个人学习原型，不是生产运维工具。K8s、日志、Argo CD 等数据均为虚构样例；没有连接真实集群，也不会执行 kubectl、修改资源或自动修复故障。
+V2 增加 React 网页、SSE 实时工具轨迹、动态 Mock 模型。通过 Backstage 在 OCI OKE（Kubernetes）中的启动异常场景，学习 Agent 如何根据工具结果进行多轮调用，并给出有证据的诊断建议。
 
-## 1. 想解决什么问题？
+> 学习原型：网页默认使用 **Mock 模型 + Mock Kubernetes 数据**，无需 API Key，不连接外部模型或真实集群。模型决策为确定性程序；执行 Agent Loop、工具、上下文及 SSE 事件链路是真实的。不执行任何集群写操作。
 
-开发者遇到服务启动失败时，通常需要依次查 Pod 状态、容器日志、Kubernetes Events 和最近的部署记录，最后综合判断可能原因。
+## 1. 快速开始
 
-OpsPilot 把查询能力定义为可调用工具，由模型决定调用哪些工具，并根据结果继续判断下一步，最后给出有证据的诊断建议。
-
-## 2. 安装与运行
-
-要求：Node.js **22.19+**、npm、可访问 npm registry。推荐 Node 22 LTS。
+要求：Node.js **22.19+**（推荐 Node 22 LTS）、npm。
 
 ```bash
-cd ~/projects
 git clone https://github.com/aswind7/OpsPilot.git
 cd OpsPilot
-# 若使用 nvm：
 nvm install 22
 nvm use 22
-npm install
+npm ci
+
+# 启动 V2 网页
+npm run web
 ```
 
-### 方式 A：离线演示（推荐先运行）
+浏览器打开 **http://127.0.0.1:4173**。
+
+已经克隆过仓库，先执行 `git pull`，再执行 `npm ci`。端口冲突可使用 `PORT=4174 npm run web`。服务只监听本地回环地址，Ctrl+C 停止。
+
+### 网页怎么看？
+
+```mermaid
+flowchart LR
+    subgraph UI["OpsPilot 工作台"]
+        A["左栏：DEV / QA / PROD<br/>本次会话诊断记录"] --> B["中间：问题输入<br/>诊断结论"]
+        B --> C["右栏：实时 Agent 轨迹<br/>轮次 / 工具参数 / 工具结果"]
+    end
+```
+
+1. 点击一个示例卡片，或者输入自然语言问题。
+2. 右栏显示 Pi Agent 的轮次与工具调用，点击工具卡片查看参数及 JSON 结果。
+3. 中间展示最终诊断和证据，底部给出轮次、工具数量与耗时。
+4. 执行中可以停止；新建诊断清空当前网页内的记录。每次请求相互独立，网页记录未持久化、不会作为下一次模型的上下文。
+
+### 三个可直接试用的场景
+
+| 环境 | 示例问题 | 预期工具调用 | 结果 |
+| --- | --- | --- | --- |
+| PROD | 排查 prod 环境 Backstage 启动失败的原因 | 状态、日志、事件、发布记录 | CrashLoopBackOff，数据库连接失败线索 |
+| QA | 检查 qa 环境 Backstage 是否健康 | 状态 | Pod Ready 1/1 |
+| DEV | 查询 dev 环境 Backstage 发布记录 | 状态、部署记录 | Healthy，revision 41 |
+| 未指定 | 检查 Backstage | 无 | 要求指定一个环境 |
+
+Mock 模型只支持上述三套环境及 Backstage 场景，不是通用自然语言理解模型。
+
+### 保留 V1 命令行
 
 ```bash
 npm run demo
+npm run demo -- "检查 qa 环境 Backstage 是否健康"
+npm run demo -- "查询 dev 环境 Backstage 发布记录"
 ```
 
-无需 API Key。模型输出由确定性的脚本模拟，**工具执行、事件流和 Agent Loop 是真实的 Pi Agent Core**。演示固定使用 prod 故障场景，不会根据自然语言自行规划。这一方式适合快速确认程序能运行以及理解循环机制。
+## 2. 整体架构图
 
-预期输出（省略工具 JSON）：
-
-```text
-[OFFLINE DEMO] scripted model + real Pi loop + MOCK K8s
-
-→ Agent turn
-  → get_pod_status {"environment":"prod","service":"backstage"}
-  ← get_pod_status OK [MOCK]
-
-→ Agent turn
-  → get_container_logs ...
-  ← get_container_logs OK [MOCK]
-
-→ Agent turn
-  → get_kubernetes_events ...
-  ← get_kubernetes_events OK [MOCK]
-
-→ Agent turn
-  → get_deployment_history ...
-  ← get_deployment_history OK [MOCK]
-
-→ Agent turn
---- 诊断结论（5 轮 / 4 次工具请求）---
-【模拟诊断】prod / backstage：Pod 未就绪……
+```mermaid
+flowchart TB
+    subgraph FE["客户端 · React"]
+        Q["输入问题 / 示例"]
+        CHAT["诊断结论"]
+        TRACE["Agent Loop / 工具详情"]
+    end
+    subgraph BE["服务端 · Node.js HTTP"]
+        API["POST /api/diagnose"]
+        SSE["SSE 事件编码"]
+        A["diagnose() / src/agent.ts"]
+        P["Pi Agent Core · agentLoop"]
+        MODEL["Mock LLM / demo-model.ts"]
+        TOOLS["AgentTool + TypeBox 参数 Schema"]
+        DB["MOCK K8s / Argo CD 数据"]
+        Q --> API --> A --> P
+        P <-->|"消息与 Tool Call"| MODEL
+        P <-->|"工具结果"| TOOLS
+        TOOLS --> DB
+        P -. "真实运行事件" .-> SSE
+        A -. "最终诊断" .-> SSE
+    end
+    SSE --> CHAT
+    SSE --> TRACE
 ```
 
-### 方式 B：接入真实模型
+**为什么使用 Pi？** 不需要自己手动实现 while-loop、工具调用消息协议和执行事件。Pi Agent Core 负责运行循环，业务代码负责工具定义、模型适配、安全边界以及界面。
 
-```bash
-cp .env.example .env
-# 编辑 .env，填入自己的 OpenAI API Key
-npm start -- "帮我排查 prod 环境 Backstage 服务无法启动的问题"
-npm start -- "检查 qa 环境 Backstage 是否健康"
-npm start -- "dev 环境的 Backstage 有异常吗？"
-```
-
-默认通过 Pi AI 调用 OpenAI 的 `gpt-4o-mini`。API Key 需自己提供，ChatGPT 订阅不自动包含 API 额度。请求会发送用户问题和模拟工具结果到模型服务，可能产生 API 费用。不要输入真实公司数据、密钥或客户信息。
-
-- 不填写 Key 时，实时模式会明确报错。
-- 可在 `src/agent.ts` 更换模型适配器；其他供应商和自定义 API 尚未在 v1 集成验证。
-- `.env` 已被 Git 忽略，绝不要提交 API Key。
-- `MAX_TURNS=8` 控制最多循环轮数（1–20），最多允许 16 次工具调用，默认整体超时 90 秒；Ctrl+C 请求取消。
-- 实时模型的工具选择、顺序与答案可能有所差异；离线模式不使用模型 API。
-
-## 3. 技术架构与 Agent Loop
+## 3. Agent Loop 的核心流程
 
 ```mermaid
 flowchart TD
-    U[用户问题 / CLI] --> A[Node.js diagnose]
-    A --> P[Pi Agent Core: agentLoop]
-    P --> C[System Prompt + 历史消息 + 工具定义]
-    C --> L[LLM API / scripted demo model]
-    L --> D{需要调用工具?}
-    D -- 是 --> V[参数 Schema 校验与预算检查]
-    V --> T[执行只读工具]
-    T --> M[读取 MOCK K8s 数据]
-    M --> R[Tool Result 加入上下文]
-    R --> P
-    D -- 否 --> F[返回诊断结论]
-    P -. 事件流 .-> E[CLI 展示工具调用过程]
+    S["用户输入问题"] --> M["构造 System Prompt + 用户消息 + Tools"]
+    M --> L["调用 LLM（当前使用 Mock）"]
+    L --> D{"模型请求调用工具？"}
+    D -- 是 --> V["Pi 校验工具名、参数与预算"]
+    V --> T["执行只读 AgentTool"]
+    T --> R["Tool Result 加入历史消息"]
+    R --> B{"达到执行限制？"}
+    B -- 否 --> L
+    B -- 是 --> X["停止并返回错误"]
+    D -- 否 --> F["输出最终诊断"]
 ```
 
-每轮模型调用前会收到 system prompt、用户问题、相关消息和工具 schema。模型返回文本或结构化的 tool call，而 **Pi runtime** 负责执行工具，并把结果回填给模型；这就是 Agent Loop。Pi 的 `agentLoop()` 还提供事件流、参数校验、工具调用钩子以及循环停止机制。
+逻辑上的最小循环：
 
-本项目没有自行重复实现 while-loop，而是采用 Pi 提供的低层 API 并补上业务工具和停止条件。离线模型通过 Pi AI 的 `createAssistantMessageEventStream()` 提供标准响应，同样走真实循环。
+```ts
+// 仅用于解释原理，不是项目实际代码
+while (step < maxSteps) {
+  const answer = await llm({ messages, tools });
+  messages.push(answer);
+  if (!answer.toolCalls.length) return answer.text;
+  for (const toolCall of answer.toolCalls) {
+    const result = await executeTool(toolCall);
+    messages.push(result);
+  }
+  step++;
+}
+```
 
-## 4. 工具与故障样例
+项目实际使用的是 Pi 的 `agentLoop()`。具体见 `src/agent.ts`。
 
-| 工具 | 参数 | 返回的信息 |
+## 4. PROD 故障的端到端时序图
+
+```mermaid
+sequenceDiagram
+    actor User as 用户
+    participant Web as React
+    participant Server as Node.js / SSE
+    participant Pi as Pi Agent Core
+    participant LLM as Mock LLM
+    participant K8s as MOCK Tools
+    User->>Web: 排查 prod 启动失败
+    Web->>Server: POST /api/diagnose
+    Server->>Pi: diagnose(question)
+    Pi->>LLM: Prompt + Tools
+    LLM-->>Pi: Tool Call: get_pod_status
+    Pi-->>Web: SSE turn / tool_start（经 Node）
+    Pi->>K8s: 查询 Pod
+    K8s-->>Pi: CrashLoopBackOff
+    Pi-->>Web: SSE tool_end（经 Node）
+    loop 根据工具结果继续
+        Pi->>LLM: 历史消息 + Tool Result
+        LLM-->>Pi: 查询日志 / Events / 部署记录
+        Pi->>K8s: 执行只读工具
+        K8s-->>Pi: 模拟证据
+        Pi-->>Web: SSE 工具执行事件（经 Node）
+    end
+    Pi->>LLM: 完整上下文
+    LLM-->>Pi: 最终诊断
+    Pi-->>Server: Agent result
+    Server-->>Web: SSE result
+    Web-->>User: 证据、原因假设、建议
+```
+
+典型 PROD 故障：5 轮模型响应 / 4 次工具执行。健康 QA：2 轮 / 1 次工具执行。模型先看 Pod 状态，再根据异常或用户意图选择其他工具。
+
+### Mock 与真实模型的差别
+
+```mermaid
+flowchart LR
+    P["Pi Agent Loop"] <--> C{"模型适配"}
+    C --> M["V2 网页：确定性 Mock<br/>基于问题和工具结果选择下一步"]
+    C --> R["CLI 可选：真实 LLM API<br/>模型自主生成 Tool Call"]
+    P <--> T["相同的 AgentTool / Tool Result"]
+    T --> D["相同 MOCK 数据"]
+```
+
+Mock 不直接读取 Kubernetes fixture，而是读取 Pi 返回的工具消息，模拟模型的下一步选择。Mock 模型增加了少量延时，方便在页面观察 SSE 事件，不代表模型实际推理延迟。
+
+## 5. Function Calling：工具定义和执行
+
+| Tool | 参数 | 返回结果 |
 | --- | --- | --- |
-| get_pod_status | environment, service | Ready、容器状态、重启次数 |
-| get_container_logs | environment, service | 模拟容器日志 |
-| get_kubernetes_events | environment, service | BackOff 或 Started |
-| get_deployment_history | environment, service | 模拟 Argo CD revision、状态与配置变更 |
+| get_pod_status | environment, service | Pod Ready、容器状态、重启次数 |
+| get_container_logs | environment, service | 容器日志 |
+| get_kubernetes_events | environment, service | BackOff / Started |
+| get_deployment_history | environment, service | Argo CD revision、同步状态、配置变更 |
 
-只支持 `backstage` 服务，以及 `dev`、`qa`、`prod` 三套环境。模拟 prod 配置变更使数据库连接被拒绝并引发容器重启，dev 和 qa 健康。
+```mermaid
+flowchart LR
+    A["工具描述 + JSON Schema"] --> B["模型生成 name + arguments"]
+    B --> C["Pi Agent Core 参数校验"]
+    C --> D["Node.js execute()"]
+    D --> E["Tool Result JSON"]
+    E --> F["回填模型上下文"]
+```
 
-注意：容器启动失败是观测事实，数据库地址变化是重要线索，但不能仅凭这些排除数据库本身故障或网络策略问题。真实环境应先核实证据，再由有权限的人员处理。
+工具通过 TypeBox 定义参数 Schema。只支持 `dev/qa/prod` 和 `backstage`，不会使用 Shell、kubeconfig 或实际集群。工具返回结构中标记 `source: MOCK`。
 
-## 5. 从哪里阅读源码？
+## 6. SSE 数据流
+
+```mermaid
+flowchart LR
+    P["Pi AgentEvent"] --> M["mapAgentEvent"]
+    M --> S["SSE: event + data"]
+    S --> F["fetch() ReadableStream"]
+    F --> R["readSSE() 分帧"]
+    R --> U["React state"]
+    U --> V["对话 / 工具轨迹"]
+```
+
+前端发送 POST 请求，使用 fetch ReadableStream 读取 SSE，而不是原生 EventSource（后者通常发 GET）。
+
+| 事件 | 用途 |
+| --- | --- |
+| turn | 更新当前循环轮次 |
+| tool_start | 创建工具卡片并显示调用参数 |
+| tool_end | 更新工具结果及成功/失败 |
+| delta | 模型文本内容（Mock 为单次输出） |
+| result | 最终结果、轮次、工具数、耗时 |
+| error | 诊断失败 |
+
+HTTP 连接关闭时触发 AbortController，请求停止。Agent 默认最多 8 轮、16 次工具请求、90 秒超时。超过限制不会假装诊断成功。
+
+## 7. 源码阅读顺序
 
 ```text
-src/
-├── index.ts       # CLI、事件展示、Ctrl+C
-├── agent.ts       # Pi agentLoop、模型选择、超时、工具预算
-├── prompt.ts      # 系统指令与输出规范
-├── tools.ts       # TypeBox schema + AgentTool 执行函数
-├── mock-k8s.ts    # 三套环境的模拟数据
-└── demo-model.ts  # 确定性模拟模型，离线驱动真实 Pi 循环
-test/
-└── agent.test.ts  # 环境隔离、完整循环、停止机制测试
+OpsPilot/
+├── web/
+│   ├── App.tsx          # React 对话界面、事件轨迹、停止请求
+│   ├── style.css        # 响应式工作台样式
+│   └── index.html
+├── src/
+│   ├── web.ts           # 本地 Web 服务入口
+│   ├── server.ts        # HTTP 请求、SSE、AbortController
+│   ├── web-events.ts    # Pi 事件映射、SSE 编码和解析
+│   ├── index.ts         # V1 CLI
+│   ├── agent.ts         # Pi agentLoop 与预算控制
+│   ├── demo-model.ts    # Mock 模型按证据选择工具
+│   ├── prompt.ts        # System Prompt
+│   ├── tools.ts         # TypeBox + AgentTool
+│   └── mock-k8s.ts      # 三种环境模拟数据
+├── test/
+│   ├── agent.test.ts
+│   └── web.test.ts
+├── scripts-build.mjs    # esbuild 构建前端
+└── README.md
 ```
 
-建议阅读顺序：
+推荐先看 `mock-k8s.ts → tools.ts → demo-model.ts → agent.ts`，理解 Agent 如何运行。然后阅读 `server.ts → web-events.ts → App.tsx`，学习如何把 Agent 运行事件流式展示在 Web 页面。
 
-1. `mock-k8s.ts`：数据从哪里来。
-2. `tools.ts`：怎么把 API 转成模型可以调用的工具。
-3. `prompt.ts`：模型需要遵守什么业务规则。
-4. `agent.ts`：怎么组织模型调用、消息、工具与停止条件。
-5. `demo-model.ts`：怎么在没有 API Key 时构造模型响应测试整个循环。
-6. `index.ts`：怎么订阅事件、展示输出。
+## 8. 可选：真实 LLM（仅 CLI）
 
-## 6. 如何验证
+V2 网页固定为 Mock 模式，不会使用 API Key。V1 CLI 仍保留真实模型接入：
+
+```bash
+cp .env.example .env
+# 填入自己的 OPENAI_API_KEY
+npm start -- "排查 prod 环境 Backstage 启动失败问题"
+```
+
+默认 `gpt-4o-mini`。API Key 需自己提供，ChatGPT 订阅不自动包含 API 额度。模型服务会接收问题和模拟工具结果，可能产生费用。不要输入真实公司数据或密钥。该模式未做真实 API 联调验证。
+
+## 9. 测试与版本边界
 
 ```bash
 npm run typecheck
 npm test
-npm run demo
+npm run build
 ```
 
-测试不依赖网络模型或实际 Kubernetes。实时 AI 模式必须有有效 API Key 才能端到端验证。
+测试覆盖环境隔离、Pi 循环、停止条件、动态 Mock 工具选择、澄清环境、SSE 事件、中文 UTF-8 分片和取消请求；无需 API Key。
 
-## 7. v1 与后续规划
+| 能力 | V1 | V2 |
+| --- | --- | --- |
+| Pi Agent Loop + Function Calling | ✓ | ✓ |
+| 模拟 K8s / Argo CD 工具 | ✓ | ✓ |
+| CLI | ✓ | ✓ |
+| 动态 Mock 模型 | 固定 PROD 演示 | 按环境、证据和意图选工具 |
+| React 聊天工作台 | — | ✓ |
+| SSE 与实时工具轨迹 | — | ✓ |
+| MCP / RAG / Skills | — | 后续 |
+| 真实 OKE、持久化记忆、RBAC、审计 | — | 后续 |
 
-| 能力 | v1 |
-| --- | --- |
-| LLM API、System Prompt、上下文消息 | 已实现 |
-| Function Calling / Tool Calling | 已实现 |
-| Pi Agent Loop | 已实现 |
-| K8s / Argo CD 只读模拟工具 | 已实现 |
-| CLI 执行事件、超时、工具预算 | 已实现 |
-| MCP / RAG / Embedding / Skills | 后续扩展 |
-| React 聊天界面与 SSE | 后续扩展 |
-| 真实 OKE 集群、权限、审计、人工审批 | 后续扩展 |
+MCP 可以标准化外部工具接入，RAG 用于检索故障手册，Skills 用于加载特定的排障规范。它们并非 Agent 必需组成，本版本未假装实现。生产级使用之前，需要增加鉴权、工具隔离、真实数据治理、人工审批和依赖安全升级。当前安装时 npm audit 报告高严重性依赖警告，尚未完成安全升级；仅在本地模拟环境使用，不应直接部署到生产。
 
-后续可以增加真实 Kubernetes API 的只读适配器，把工具通过 MCP 暴露给不同 Agent，再引入内部故障手册的 RAG 检索、版本化评测和 Backstage 插件 UI。真实部署前必须实现可靠的权限、环境隔离、数据脱敏和审计。
+## 10. 参考
 
-## 8. 参考资料
-
-- [Pi 官网](https://pi.dev/)
+- [Pi 官方网站](https://pi.dev/)
 - [Pi 开源仓库](https://github.com/badlogic/pi-mono)
-- [使用的 Pi Agent Core 固定版本](https://www.npmjs.com/package/@mariozechner/pi-agent-core/v/0.73.1)
-- [Pi AI 固定版本](https://www.npmjs.com/package/@mariozechner/pi-ai/v/0.73.1)
+- [Pi Agent Core 0.73.1](https://www.npmjs.com/package/@mariozechner/pi-agent-core/v/0.73.1)
 
-本项目固定使用旧包名下的 0.73.1 版本，安装时可能出现 Pi 包名迁移的弃用提示；本版本已完成离线验证，后续可升级至 `@earendil-works` 命名空间。
-
-本项目是独立学习示例，不隶属于 Pi、Backstage 或任何云服务提供商。
+当前锁定已验证的 Pi 0.73.1 旧命名空间，安装时可能出现弃用提示；后续可升级至 `@earendil-works` 命名空间。此项目属于独立个人学习示例，不隶属于 Pi、Backstage 或 OCI。
